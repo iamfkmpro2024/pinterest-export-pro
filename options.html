@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Réglages - Pinterest Export Pro</title>
+<style>
+  *{box-sizing:border-box;font-family:Inter,Segoe UI,sans-serif}
+  body{margin:0;background:#0a0a0a;color:#fff;max-width:720px;margin:auto;padding:24px}
+  h1{font-size:22px;margin:0 0 6px} .sub{opacity:.6;font-size:13px;margin-bottom:24px}
+  .card{background:#141414;border:1px solid #222;border-radius:16px;padding:20px;margin-bottom:16px}
+  .card h2{font-size:14px;margin:0 0 12px;text-transform:uppercase;letter-spacing:.8px;opacity:.8}
+  .row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid #1e1e1e}
+  .row:last-child{border:0}
+  .row b{font-size:13px;display:block} .row span{font-size:11px;opacity:.5}
+  .switch{width:44px;height:26px;background:#2a2a2a;border-radius:99px;position:relative;cursor:pointer;transition:.2s}
+  .switch.on{background:#e60023} .switch i{position:absolute;top:3px;left:3px;width:20px;height:20px;background:#fff;border-radius:50%;transition:.2s}
+  .switch.on i{left:21px}
+  input[type=text], input[type=number]{background:#1e1e1e;border:1px solid #2a2a2a;color:#fff;border-radius:8px;padding:8px 10px;width:180px}
+  .btn{background:#fff;color:#111;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer}
+  .logo{display:flex;gap:12px;align-items:center;margin-bottom:20px}
+  .logo img{width:48px;height:48px;border-radius:12px}
+</style>
+</head>
+<body>
+  <div class="logo"><img src="icon128.png"><div><h1>Pinterest Export Pro <span id="ver">v1.0.0</span></h1><div class="sub">Télécharge pins, boards et vidéos en HD — 100 % local</div></div></div>
+
+  <div class="card">
+    <h2>🖱️ Bouton au survol</h2>
+    <div class="row"><div><b>Afficher le bouton au survol</b><span>Un bouton HD apparaît sur chaque pin</span></div><div class="switch on" id="sw-hover"><i></i></div></div>
+    <div class="row"><div><b>Raccourci clavier</b><span>Télécharge le pin survolé — modifiable dans chrome://extensions/shortcuts</span></div><div><b>Alt+Shift+X</b></div></div>
+  </div>
+
+  <div class="card">
+    <h2>📂 Nommage des fichiers</h2>
+    <div class="row"><div><b>Inclure la description dans le nom</b><span>Ajoute le titre du pin devant le nom du fichier</span></div><div class="switch" id="sw-desc"><i></i></div></div>
+    <div class="row"><div><b>Modèle de nom</b><span>Variables : {index} (numéro) et {id} (identifiant du pin)</span></div><input type="text" id="tmpl" value="pinterest-{index}"></div>
+  </div>
+
+  <div class="card">
+    <h2>🖼️ Format des téléchargements</h2>
+    <div class="row"><div><b>Format des images</b><span>Bouton au survol, Alt+Shift+X et Shift+D sur la page</span></div>
+      <select id="format" style="background:#1e1e1e;border:1px solid #2a2a2a;color:#fff;border-radius:8px;padding:8px 10px">
+        <option value="orig">Original (sans conversion)</option>
+        <option value="jpg">JPG 92 %</option>
+        <option value="png">PNG sans perte</option>
+        <option value="webp">WebP</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>⚙️ Réglages du lot</h2>
+    <div class="row"><div><b>Téléchargements simultanés</b><span>Nombre de fichiers téléchargés en parallèle dans les lots (1 à 10)</span></div><input type="number" id="concurrency" min="1" max="10" value="3"></div>
+    <div class="row"><div><b>Délai entre téléchargements (ms)</b><span>Pause entre deux fichiers d'un lot</span></div><input type="number" id="delay" min="0" max="2000" step="100" value="300"></div>
+  </div>
+
+  <div class="card">
+    <h2>🔒 Confidentialité</h2>
+    <div style="font-size:12px;opacity:.7;line-height:1.6">
+      • Aucune donnée collectée — ta navigation reste privée<br>
+      • Pas de compte requis<br>
+      • Fonctionne entièrement dans ton navigateur, aucun serveur externe<br>
+      • Fonctionne sur les domaines Pinterest (.com, .fr, .de, .co.uk, .ca, .jp, .es, .it, .pt, .ch…)
+    </div>
+  </div>
+
+  <div style="display:flex;gap:10px;margin-top:20px">
+    <button class="btn" id="save">💾 Sauvegarder</button>
+    <span id="status" style="font-size:12px;opacity:.6;padding:10px"></span>
+  </div>
+
+  <p style="font-size:11px;opacity:.5;line-height:1.6;margin-top:26px;border-top:1px solid #222;padding-top:12px">Pinterest Export Pro — logiciel libre (licence MIT). Code source, aide et signalement de bugs : <a href="https://github.com/iamfkmpro2024/pinterest-export-pro" target="_blank" rel="noopener" style="color:#ff4d6a">github.com/iamfkmpro2024/pinterest-export-pro</a>.<br>Outil non affilié à Pinterest. Télécharge uniquement des contenus que tu as le droit d'enregistrer.</p>
+
+<script src="options.js"></script>
+</body>
+</html>

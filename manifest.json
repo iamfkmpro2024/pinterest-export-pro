@@ -1,0 +1,129 @@
+{
+  "manifest_version": 3,
+  "name": "Pinterest Export Pro - One-Click Downloader",
+  "short_name": "Pinterest Export Pro",
+  "version": "1.0.0",
+  "description": "Télécharge pins, boards et vidéos Pinterest en HD (original, JPG, PNG, WebP, MP4, ZIP) : bouton au survol, galerie, scan profond — 100 % local.",
+  "homepage_url": "https://github.com/iamfkmpro2024/pinterest-export-pro",
+  "minimum_chrome_version": "111",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "downloads",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://*.pinterest.com/*",
+    "https://*.pinterest.fr/*",
+    "https://*.pinterest.de/*",
+    "https://*.pinterest.co.uk/*",
+    "https://*.pinterest.ca/*",
+    "https://*.pinterest.jp/*",
+    "https://*.pinterest.it/*",
+    "https://*.pinterest.es/*",
+    "https://*.pinterest.pt/*",
+    "https://*.pinterest.ch/*",
+    "https://*.pinterest.at/*",
+    "https://*.pinterest.se/*",
+    "https://*.pinterest.dk/*",
+    "https://*.pinterest.ie/*",
+    "https://*.pinterest.nz/*",
+    "https://*.pinterest.com.au/*",
+    "https://*.pinterest.com.mx/*",
+    "https://*.pinterest.cl/*",
+    "https://*.pinterest.ph/*",
+    "https://*.pinterest.co.kr/*",
+    "https://*.pinterest.co/*",
+    "https://*.pinimg.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Pinterest Export Pro",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.pinterest.com/*",
+        "https://*.pinterest.fr/*",
+        "https://*.pinterest.de/*",
+        "https://*.pinterest.co.uk/*",
+        "https://*.pinterest.ca/*",
+        "https://*.pinterest.jp/*",
+        "https://*.pinterest.it/*",
+        "https://*.pinterest.es/*",
+        "https://*.pinterest.pt/*",
+        "https://*.pinterest.ch/*",
+        "https://*.pinterest.at/*",
+        "https://*.pinterest.se/*",
+        "https://*.pinterest.dk/*",
+        "https://*.pinterest.ie/*",
+        "https://*.pinterest.nz/*",
+        "https://*.pinterest.com.au/*",
+        "https://*.pinterest.com.mx/*",
+        "https://*.pinterest.cl/*",
+        "https://*.pinterest.ph/*",
+        "https://*.pinterest.co.kr/*",
+        "https://*.pinterest.co/*"
+      ],
+      "js": [
+        "injected.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://*.pinterest.com/*",
+        "https://*.pinterest.fr/*",
+        "https://*.pinterest.de/*",
+        "https://*.pinterest.co.uk/*",
+        "https://*.pinterest.ca/*",
+        "https://*.pinterest.jp/*",
+        "https://*.pinterest.it/*",
+        "https://*.pinterest.es/*",
+        "https://*.pinterest.pt/*",
+        "https://*.pinterest.ch/*",
+        "https://*.pinterest.at/*",
+        "https://*.pinterest.se/*",
+        "https://*.pinterest.dk/*",
+        "https://*.pinterest.ie/*",
+        "https://*.pinterest.nz/*",
+        "https://*.pinterest.com.au/*",
+        "https://*.pinterest.com.mx/*",
+        "https://*.pinterest.cl/*",
+        "https://*.pinterest.ph/*",
+        "https://*.pinterest.co.kr/*",
+        "https://*.pinterest.co/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ],
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "options_page": "options.html",
+  "commands": {
+    "download-hovered": {
+      "suggested_key": {
+        "default": "Alt+Shift+X",
+        "mac": "Alt+Shift+X"
+      },
+      "description": "Télécharger le pin survolé"
+    }
+  }
+}
