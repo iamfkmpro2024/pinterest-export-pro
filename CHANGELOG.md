@@ -1,5 +1,26 @@
 # Journal des modifications
 
+## 1.0.1 — 22 décembre 2026
+
+Version essayée page par page sur le vrai Pinterest.
+
+### Nouveautés
+- **Épingles à plusieurs pages et carrousels** : toutes les images et tous les clips sont enregistrés, numérotés dans l'ordre
+  (avant : un seul clip, une seule image). Vaut aussi pour les lots, les ZIP et la galerie.
+- Le bouton annonce ce qu'il télécharge : **HD**, **MP4**, **GIF** ou « 4 fichiers », puis compte pendant l'enregistrement.
+
+### Corrections
+- La grille de Pinterest se réorganisait en une seule colonne : l'extension ne modifie plus la position des épingles.
+- Le bouton couvrait « Enregistrer » : il se place dessous, et s'écarte des autres boutons de Pinterest.
+- Page d'une épingle : le bouton est présent sur la grande image et sur la vidéo, et le clic passe toujours
+  (Pinterest pose un bandeau invisible sur les vidéos).
+- En faisant défiler, le bouton pouvait garder l'adresse d'une autre épingle : elle est relue au moment du clic.
+- `{id}` dans le nom de fichier contient maintenant l'identifiant complet (il était coupé, et identique pour plusieurs épingles).
+- Un fichier refusé par Pinterest n'est plus annoncé comme téléchargé. Quand l'image d'origine est refusée,
+  la meilleure version disponible est prise à sa place.
+- La galerie n'écrase plus les vignettes quand il y a beaucoup d'épingles.
+- Le ZIP contient directement les fichiers de l'extension (plus de dossier dans le dossier).
+
 ## 1.0.0 — 21 décembre 2026
 
 Première version publique (versions internes précédentes : 2.0 à 2.3).

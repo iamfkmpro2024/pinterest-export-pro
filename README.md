@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.0-e60023">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.1-e60023">
   <img alt="Manifest V3" src="https://img.shields.io/badge/Manifest-V3-111111">
   <img alt="Navigateurs" src="https://img.shields.io/badge/Chrome%20%7C%20Edge%20%7C%20Brave-compatible-ff4d6a">
   <img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-22c55e">
@@ -21,7 +21,7 @@
 </p>
 
 > *Les captures d'écran de ce guide sont faites sur une page de démonstration avec des images fictives.
-> Sur Pinterest, le bouton apparaît au même endroit, en haut à droite de chaque pin.*
+> Sur Pinterest, le bouton apparaît au même endroit : à droite de chaque pin, sous « Enregistrer ».*
 
 ---
 
@@ -48,6 +48,7 @@
 |---|---|
 | ⬇️ **Un clic par pin** | Bouton **HD** au survol de chaque pin : le **fichier d'origine** en pleine résolution. |
 | 🖼️ **Vrai format conservé** | Un original PNG reste un PNG, un GIF reste animé. Conversion JPG / PNG / WebP possible. |
+| 📚 **Épingles à plusieurs pages** | Épingles « idée » et carrousels : **toutes** les images et tous les clips, pas seulement le premier. |
 | 🎬 **Vidéos** | Vidéos en **MP4** ; si Pinterest ne propose qu'un flux de streaming, il est assemblé en `.ts` (lisible avec VLC). |
 | 📋 **Boards complets** | Défilement automatique jusqu'au bout du board, puis téléchargement de tous les pins en **une archive ZIP**. |
 | 🗂️ **Galerie** | Touche <kbd>G</kbd> : toutes les vignettes de la page, cochez celles à télécharger. |
@@ -66,30 +67,27 @@ C'est officiel, gratuit et sans risque — Chrome le propose pour les extensions
 ### 1. Télécharger
 
 - **Méthode conseillée :** ouvrez la page [**Releases**](https://github.com/iamfkmpro2024/pinterest-export-pro/releases/latest)
-  et téléchargez **`pinterest-export-pro-v1.0.0.zip`**.
+  et téléchargez **`pinterest-export-pro-v1.0.1.zip`**.
 - *Autre méthode :* en haut de cette page, bouton vert **Code** → **Download ZIP**.
 
-### 2. Décompresser
+### 2. Installer
 
-Clic droit sur le fichier ZIP → **Extraire tout…** Vous obtenez un dossier `pinterest-export-pro` qui contient `manifest.json`.
-Rangez-le dans un endroit stable (par exemple `Documents\Extensions\`) : **Chrome l'utilise en permanence, ne le supprimez pas.**
-
-### 3. Charger l'extension
-
-1. Ouvrez **`chrome://extensions`** dans la barre d'adresse
-2. Activez **Mode développeur** (en haut à droite)
-3. Cliquez sur **Charger l'extension non empaquetée**
-4. Choisissez le dossier `pinterest-export-pro` (celui qui contient `manifest.json`)
+1. Ouvrez **`chrome://extensions`** dans la barre d'adresse (ou **`edge://extensions`** dans Edge).
+2. Activez **Mode développeur** (en haut à droite ; colonne de gauche dans Edge).
+3. Décompressez le ZIP : clic droit → **Extraire tout…** Rangez le dossier obtenu dans un endroit stable
+   (par exemple `Documents\Extensions\`) : **le navigateur l'utilise en permanence, ne le supprimez pas.**
+4. Cliquez sur **Charger l'extension non empaquetée** (dans Edge : **Charger l'extension décompressée**)
+   et choisissez ce dossier, celui qui contient directement `manifest.json`.
 
 <p align="center"><img src="docs/screenshots/00-chrome-extensions.png" alt="Page chrome://extensions avec le mode développeur activé" width="820"></p>
 
-### 4. Épingler l'icône
+### 3. Épingler l'icône
 
 Icône puzzle 🧩 à droite de la barre d'adresse → épingle 📌 à côté de **Pinterest Export Pro**.
 
 | Navigateur | Adresse | Remarque |
 |---|---|---|
-| **Microsoft Edge** | `edge://extensions` | « Mode développeur » est dans la colonne de gauche |
+| **Microsoft Edge** | `edge://extensions` | « Mode développeur » est dans la colonne de gauche ; le bouton s'appelle « Charger l'extension décompressée » |
 | **Brave** | `brave://extensions` | Même procédure que Chrome |
 | **Opera** | `opera://extensions` | Même procédure que Chrome |
 
@@ -99,12 +97,22 @@ Icône puzzle 🧩 à droite de la barre d'adresse → épingle 📌 à côté d
 
 ## 🚀 Utilisation
 
-### Le bouton HD sur chaque pin
+### Le bouton sur chaque pin
 
-Ouvrez Pinterest et survolez un pin : le bouton **⬇ HD** apparaît en haut à droite, et un badge indique le type
-(🖼️ image, 🎬 vidéo, 🎞️ GIF). Un clic télécharge le fichier en pleine résolution.
+Ouvrez Pinterest et survolez un pin : un bouton apparaît à droite, sous « Enregistrer ». Il annonce ce qu'il va télécharger :
 
-<p align="center"><img src="docs/screenshots/02-bouton-zoom.png" alt="Bouton HD et badge sur un pin" width="300"></p>
+| Bouton | Ce qui est enregistré |
+|---|---|
+| **⬇ HD** | L'image d'origine, en pleine résolution |
+| **⬇ MP4** | La vidéo |
+| **⬇ GIF** | Le GIF animé |
+| **⬇ 4 fichiers** | Une épingle à plusieurs pages ou un carrousel : **toutes** les images et tous les clips, numérotés dans l'ordre |
+
+| Une image | Une épingle en 4 pages |
+|:---:|:---:|
+| <img src="docs/screenshots/02-bouton-zoom.png" alt="Bouton HD sous Enregistrer" width="264"> | <img src="docs/screenshots/07-plusieurs-pages.png" alt="Bouton 4 fichiers sur une épingle à plusieurs pages" width="264"> |
+
+Le même bouton est présent sur la page d'une épingle ouverte, sur la grande image ou la vidéo.
 
 Pendant un lot, la progression s'affiche en bas de la page :
 
@@ -136,7 +144,8 @@ Toutes les vignettes de la page. Cliquez pour cocher, <kbd>Espace</kbd> pour tou
 
 ### Vidéos
 
-Sur un pin vidéo, le badge affiche 🎬 VIDÉO et le bouton télécharge la vidéo en **MP4**.
+Sur un pin vidéo, le bouton affiche **MP4** et télécharge la vidéo avec le son.
+Beaucoup de vidéos Pinterest sont en réalité des épingles « idée » faites de **plusieurs clips** : l'extension les enregistre tous.
 Quand Pinterest ne fournit qu'un flux de streaming (HLS), l'extension assemble la vidéo en un fichier **`.ts`**,
 lisible avec [VLC](https://www.videolan.org/) ou convertible en MP4.
 
@@ -165,7 +174,7 @@ Popup → **⚙️ Réglages**. Les changements s'appliquent immédiatement aux 
 
 | Réglage | Effet |
 |---|---|
-| Afficher le bouton au survol | Affiche ou masque le bouton HD sur les pins |
+| Afficher le bouton au survol | Affiche ou masque le bouton de téléchargement sur les pins |
 | Inclure la description dans le nom | Ajoute le titre du pin devant le nom du fichier |
 | Modèle de nom | `{index}` (numéro sur 3 chiffres) et `{id}` (identifiant du pin) — défaut `pinterest-{index}` |
 | Format des images | Original (sans conversion), JPG 92 %, PNG ou WebP — pour le bouton HD, le raccourci et <kbd>Shift</kbd>+<kbd>D</kbd> |
@@ -213,7 +222,7 @@ Pinterest ne propose que le streaming pour cette vidéo. Le fichier `.ts` se lit
 `ffmpeg -i video.ts -c copy video.mp4`.
 
 **« Le fichier manifeste est manquant ou illisible ».**
-Sélectionnez le dossier qui contient directement `manifest.json` (souvent le dossier *à l'intérieur* du dossier décompressé).
+Sélectionnez le dossier qui contient directement `manifest.json`.
 
 **Chrome affiche « Désactivez les extensions en mode développeur ».**
 Simple rappel pour les extensions installées hors boutique : fermez-le, l'extension continue de fonctionner.
@@ -226,8 +235,8 @@ Ouvrez une [issue](https://github.com/iamfkmpro2024/pinterest-export-pro/issues)
 ## 🔄 Mettre à jour
 
 1. Téléchargez la nouvelle version depuis [Releases](https://github.com/iamfkmpro2024/pinterest-export-pro/releases).
-2. Remplacez le contenu de votre dossier `pinterest-export-pro` par les nouveaux fichiers.
-3. Dans `chrome://extensions`, cliquez sur ↻ sur la carte de l'extension. Vos réglages sont conservés.
+2. Décompressez-la et remplacez le contenu de votre dossier par les nouveaux fichiers.
+3. Dans `chrome://extensions`, cliquez sur ↻ (**Recharger** dans Edge) sur la carte de l'extension, puis rechargez Pinterest. Vos réglages sont conservés.
 
 ---
 
@@ -268,7 +277,7 @@ Les images et vidéos de Pinterest appartiennent à leurs auteurs : télécharge
 whole boards and videos in full resolution — original file, JPG, PNG, WebP, MP4 or ZIP — **entirely in your browser**
 (no server, no account). The interface is in French.
 
-**Install:** download `pinterest-export-pro-v1.0.0.zip` from [Releases](https://github.com/iamfkmpro2024/pinterest-export-pro/releases/latest),
+**Install:** download `pinterest-export-pro-v1.0.1.zip` from [Releases](https://github.com/iamfkmpro2024/pinterest-export-pro/releases/latest),
 unzip it, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select the folder that contains `manifest.json`.
 
 **Use:** hover a pin and click **HD**; press <kbd>G</kbd> for the gallery; use the popup for bulk downloads, ZIP archives and whole boards.

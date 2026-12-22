@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Pinterest Export Pro - One-Click Downloader",
   "short_name": "Pinterest Export Pro",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Télécharge pins, boards et vidéos Pinterest en HD (original, JPG, PNG, WebP, MP4, ZIP) : bouton au survol, galerie, scan profond — 100 % local.",
   "homepage_url": "https://github.com/iamfkmpro2024/pinterest-export-pro",
   "minimum_chrome_version": "111",

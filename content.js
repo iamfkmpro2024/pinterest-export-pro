@@ -3,7 +3,7 @@
 (() => {
   if (window.__PEXPORT_LOADED__) return;
   window.__PEXPORT_LOADED__ = true;
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const LOG = (...a)=>console.log('%c[Pinterest Export Pro]','color:#e60023;font-weight:bold',...a);
   LOG('v'+VERSION+' chargé sur', location.href);
   const sleep = (ms)=>new Promise(r=>setTimeout(r, Math.max(0, +ms||0)));
@@ -62,6 +62,44 @@
     }
     return [...out];
   }
+  // Épingle « idée » ou carrousel : une entrée par page (image ou clip), dans l'ordre. null si une seule page.
+  function partsFromApi(obj){
+    const st=obj.story_pin_data || obj.storyPinData, car=obj.carousel_data || obj.carouselData;
+    const pages=(st && st.pages) || (car && (car.carousel_slots || car.carouselSlots));
+    if(!Array.isArray(pages) || pages.length<2) return null;
+    const out=[];
+    for(const pg of pages){
+      if(!pg || typeof pg!=='object') continue;
+      const videoSrcs=findVideoUrls(pg);
+      if(videoSrcs.length){ out.push({type:'video', videoSrcs}); continue; }
+      const img=pageImage(pg);
+      if(img) out.push({type:/\.gif(\?|$)/i.test(img.url)?'gif':'image', src:img.small||img.url, original:toOriginalUrl(img.url)});
+    }
+    return out.length>1 ? out : null;
+  }
+  // Meilleure image d'une page : { images: { originals | orig | 736x… : { url, width } } }.
+  function pageImage(pg){
+    const sets=[pg.image && pg.image.images, pg.images, ...(Array.isArray(pg.blocks)?pg.blocks:[]).map(b=>b && b.image && b.image.images)];
+    for(const set of sets){
+      if(!set || typeof set!=='object') continue;
+      const orig=set.originals || set.orig;
+      const sizes=Object.values(set).filter(v=>v && v.url && v!==orig).sort((a,b)=>(b.width||0)-(a.width||0));
+      const best=orig || sizes[0];
+      if(best && /^https:\/\/i\.pinimg\.com\//i.test(best.url||'')) return {url:best.url, small:sizes[0] && sizes[0].url};
+    }
+    return null;
+  }
+  // Fichiers d'une épingle : elle-même, ou une « sous-épingle » par page.
+  function filesOf(pin){
+    if(!pin.parts) return [pin];
+    if(!pin.partPins) pin.partPins=pin.parts.map((x,i)=>({
+      key:pin.key, id:null, part:i+1, dedupKey:pin.dedupKey+'#'+(i+1), type:x.type, desc:pin.desc, link:pin.link,
+      src:x.src||pin.src, original:x.original||'', fromApi:false, videoSrcs:(x.videoSrcs||[]).slice(), element:null
+    }));
+    return pin.partPins;
+  }
+  const allFiles=()=>[...collected.values()].flatMap(filesOf);
+  function counts(){ const l=allFiles(), videos=l.filter(f=>f.type==='video').length; return {images:l.length-videos, videos, total:l.length}; }
   function rankMp4(u){ const m=u.match(/\/(\d{3,4})p\//)||u.match(/_(\d{3,4})w\./); return m?parseInt(m[1],10):1; }
   // Liste ordonnée d'URL MP4 à essayer à partir des URL brutes (mp4 / m3u8).
   function videoCandidates(urls){
@@ -94,9 +132,28 @@
     const add=(u)=>{ if(u && !cands.includes(u)) cands.push(u); };
     add(pin.original);
     if(pin.original && /\/originals\/.+\.jpe?g$/i.test(pin.original)) add(pin.original.replace(/\.jpe?g$/i,'.png'));
+    if(pin.original && /\/originals\//.test(pin.original)) add(pin.original.replace('/originals/','/1200x/'));
     add(pin.src);
     for(const u of cands){ if(await probe(u,'image')){ pin.imgUrl=u; return u; } }
     return pin.src||pin.original||'';
+  }
+  // Adresse annoncée par Pinterest mais refusée : on repart sur les adresses vérifiées une par une.
+  function distrust(pin){ if(!pin.fromApi) return false; pin.fromApi=false; pin.imgUrl=null; return true; }
+  // Enregistre l'image d'origine, sans conversion ; en cas de refus, la meilleure version réellement disponible.
+  async function saveOriginal(pin, index){
+    let url=await resolveImageUrl(pin);
+    if(!url) return {ok:false, error:'image introuvable'};
+    let res=await bgDownload(url, getFilename(pin, index, extFromUrl(url)));
+    if(!res.ok && distrust(pin)){
+      const other=await resolveImageUrl(pin);
+      if(other && other!==url){ url=other; res=await bgDownload(url, getFilename(pin, index, extFromUrl(url))); }
+    }
+    return res;
+  }
+  // Image en mémoire (ZIP, conversions), avec le même repli.
+  async function imageBlob(pin){
+    try{ return await fetchBlob(await resolveImageUrl(pin)); }
+    catch(e){ if(!distrust(pin)) throw e; return await fetchBlob(await resolveImageUrl(pin)); }
   }
   async function fetchPinDetail(id){
     const data=encodeURIComponent(JSON.stringify({options:{id:String(id), field_set_key:'detailed'}, context:{}}));
@@ -104,9 +161,15 @@
       credentials:'include',
       headers:{'Accept':'application/json, text/javascript, */*, q=0.01','X-Requested-With':'XMLHttpRequest','X-Pinterest-AppState':'active','X-Pinterest-PWS-Handler':'www/pin/[id].js'}
     });
-    if(!res.ok) return [];
+    if(!res.ok) return null;
     const json=await res.json();
-    return findVideoUrls((json && json.resource_response && json.resource_response.data) || json);
+    return (json && json.resource_response && json.resource_response.data) || null;
+  }
+  // Épingle vue seulement dans la page : on lit sa fiche une fois, pour connaître toutes ses pages.
+  async function ensureDetail(pin){
+    if(pin.seen || !pin.id) return;
+    pin.seen=true;
+    try{ const d=await fetchPinDetail(pin.id); if(d) for(const p of extractPinsFromApiResponse(d)) if(p.id===pin.id) mergePin(p); }catch(e){ LOG('PinResource', e); }
   }
   // HLS « simple » (segments .ts) → un seul fichier .ts lisible partout (VLC, etc.).
   async function hlsToBlob(m3u8){
@@ -144,11 +207,11 @@
     };
     pin.videoSrcs=pin.videoSrcs||[];
     let hit=await tryList(pin.videoSrcs);
-    if(!hit){
-      const id=pin.id || ((location.pathname.match(/\/pin\/(\d+)/)||[])[1] && !pin.element?.closest?.('[data-test-id="pin"],[data-grid-item="true"]') ? (location.pathname.match(/\/pin\/(\d+)/)||[])[1] : null);
+    if(!hit && !pin.part){ // le clip d'une épingle en plusieurs pages a déjà sa propre adresse
+      const id=pin.id || ((location.pathname.match(/\/pin\/(\d+)/)||[])[1] && !pin.element?.closest?.('[data-test-pin-id],[data-test-id="pin"]') ? (location.pathname.match(/\/pin\/(\d+)/)||[])[1] : null);
       if(id){
         try{
-          const more=await fetchPinDetail(id);
+          const more=findVideoUrls(await fetchPinDetail(id));
           for(const u of more) if(!pin.videoSrcs.includes(u)) pin.videoSrcs.push(u);
           hit=await tryList(pin.videoSrcs);
         }catch(e){ LOG('PinResource', e); }
@@ -172,8 +235,24 @@
     }
     return v;
   }
+  // Vignettes de pins. Pinterest renomme souvent ses « data-test-id » : on s'appuie d'abord sur
+  // l'attribut qui porte le numéro du pin, puis sur les anciens noms.
+  function pinTiles(){
+    const outer=(l,sel)=>l.filter(e=>!(e.parentElement && e.parentElement.closest(sel)));
+    const byId=outer([...document.querySelectorAll('[data-test-pin-id]')], '[data-test-pin-id]');
+    if(byId.length) return byId;
+    for(const sel of ['[data-test-id="pin"]','[data-test-id="pinWrapper"]','div[data-grid-item="true"]','div[role="listitem"]']){
+      const l=outer([...document.querySelectorAll(sel)], sel).filter(e=>e.querySelector('a[href*="/pin/"]'));
+      if(l.length) return l;
+    }
+    return [];
+  }
   function pinIdOf(el){
     try{
+      const own=el.getAttribute('data-test-pin-id')||'';
+      if(/^\d+$/.test(own)) return own;
+      const inner=el.querySelector('[data-test-pin-id]');
+      if(inner && /^\d+$/.test(inner.getAttribute('data-test-pin-id')||'')) return inner.getAttribute('data-test-pin-id');
       const a=(el.matches && el.matches('a[href*="/pin/"]')) ? el : (el.querySelector('a[href*="/pin/"]') || el.closest('a[href*="/pin/"]'));
       const m=a && (a.getAttribute('href')||'').match(/\/pin\/(\d+)/);
       return m ? m[1] : null;
@@ -194,6 +273,8 @@
       for(const u of p.videoSrcs) if(!ex.videoSrcs.includes(u)) ex.videoSrcs.push(u);
     }
     if(p.type==='video') ex.type='video';
+    if(p.seen) ex.seen=true;
+    if(p.parts && (!ex.parts || p.parts.length>ex.parts.length)){ ex.parts=p.parts; ex.partPins=null; }
     if(p.desc && (!ex.desc || ex.desc==='video')) ex.desc=p.desc;
     // Une adresse venue de l'API n'est jamais remplacée par une adresse déduite du DOM.
     if(p.original && (p.fromApi || (!ex.fromApi && (!ex.original || /\/originals\//.test(p.original))))){
@@ -286,22 +367,14 @@
   }
 
   function scanDOM(){
-    const selectors = [
-      '[data-test-id="pin"]',
-      '[data-test-id="pinWrapper"]',
-      'div[data-grid-item="true"]',
-      'div[data-test-id="pin"] > div',
-      'div.Yl-',
-      'div[role="listitem"]'
-    ];
-    let pins = [];
-    for(const sel of selectors){
-      const els = document.querySelectorAll(sel);
-      if(els.length>10){ pins = [...els]; break; }
-    }
-    if(pins.length===0){
-      // fallback: all imgs with pinimg
-      pins = [...document.querySelectorAll('img[src*="pinimg.com"]')].map(img=>img.closest('div')||img.parentElement).filter(Boolean);
+    let pins = pinTiles();
+    const tiles = new Set(pins);
+    const inTile = (el)=>{ for(let n=el; n; n=n.parentElement) if(tiles.has(n)) return true; return false; };
+    // Page d'un pin : le grand visuel est rattaché au numéro de l'adresse.
+    const pageId = (location.pathname.match(/\/pin\/(\d+)/)||[])[1];
+    if(pins.length===0 && !pageId){
+      // Repli : toutes les images de Pinterest assez grandes.
+      pins = [...document.querySelectorAll('img[src*="pinimg.com"]')].filter(i=>i.offsetWidth>=120).map(img=>img.closest('div')||img.parentElement).filter(Boolean);
     }
 
     let newCount=0;
@@ -314,13 +387,18 @@
       if(SETTINGS.showHoverButton) injectHoverButton(el, r.pin);
     }
 
-    // Also scan raw images not in pin wrappers (for single pin page)
-    const rawImgs = [...document.querySelectorAll('img[src*="pinimg.com"]')];
-    for(const img of rawImgs){
+    // Images hors vignettes (grand visuel d'un pin, par exemple)
+    let closeup=null, closeupArea=0;
+    for(const img of document.querySelectorAll('img[src*="pinimg.com"]')){
       const src = img.currentSrc || img.src;
       if(!src.includes('pinimg.com') || src.includes('60x60') || /\/(75x75|140x140|30x30|280x280)(_RS)?\//.test(src)) continue;
-      if(img.closest('[data-test-id="pin"],[data-test-id="pinWrapper"],[data-grid-item="true"]')) continue;
+      if(inTile(img)) continue;
       if((img.naturalWidth||img.width||0) < 200) continue;
+      if(pageId){
+        const r = img.getBoundingClientRect();
+        if(r.width>=200 && r.width*r.height>closeupArea){ closeupArea=r.width*r.height; closeup=img; }
+        continue;
+      }
       const original = toOriginalUrl(src);
       if(!collected.has(original) && !knownOriginals.has(original)){
         knownOriginals.add(original);
@@ -340,26 +418,52 @@
       }
     }
 
-    // Vidéo de la page d'un pin (hors grille) : rattachée à l'identifiant de l'URL.
-    const pageId = (location.pathname.match(/\/pin\/(\d+)/)||[])[1];
     if(pageId){
-      const v = [...document.querySelectorAll('video')].find(x=>!x.closest('[data-test-id="pin"],[data-test-id="pinWrapper"],[data-grid-item="true"]'));
+      const title=(document.title||'pin').replace(/\s*[|-]\s*Pinterest.*$/i,'').slice(0,200);
+      const v = [...document.querySelectorAll('video')].find(x=>!inTile(x) && x.getBoundingClientRect().width>=200);
+      let r=null;
       if(v){
         const srcs = [v.currentSrc, v.src, ...[...v.querySelectorAll('source')].map(x=>x.src)].filter(u=>u && VIDEO_RE.test(u));
         const poster = v.poster || '';
-        const r = mergePin({
+        r = mergePin({
           key: pageId, id: pageId, dedupKey: 'pin:'+pageId,
           src: poster, original: poster ? toOriginalUrl(poster) : '',
-          videoUrl: null, videoSrcs: srcs,
-          desc: (document.title||'video').replace(/\s*[|-]\s*Pinterest.*$/i,'').slice(0,200),
+          videoUrl: null, videoSrcs: srcs, desc: title,
           link: location.href, type: 'video', element: v,
           width: v.videoWidth, height: v.videoHeight
         });
+      } else if(closeup){
+        const src = getHighestResFromSrcSet(closeup.srcset) || closeup.currentSrc || closeup.src;
+        r = mergePin({
+          key: pageId, id: pageId, dedupKey: 'pin:'+pageId,
+          src, original: toOriginalUrl(src), videoUrl: null, videoSrcs: [],
+          desc: (closeup.alt||title).slice(0,200), link: location.href,
+          type: /\.gif(\?|$)/i.test(src) ? 'gif' : 'image', element: closeup,
+          width: closeup.naturalWidth, height: closeup.naturalHeight
+        });
+      }
+      if(r){
         if(r.added) newCount++;
+        r.pin.element = v||closeup;
+        const host = mediaHost(v||closeup);
+        if(host && SETTINGS.showHoverButton) injectHoverButton(host, r.pin, true);
       }
     }
 
     return {total: collected.size, added: newCount};
+  }
+
+  // Plus grand conteneur de même taille que le média : au-dessus des calques de Pinterest,
+  // le bouton reste cliquable.
+  function mediaHost(el){
+    const r=el.getBoundingClientRect(); if(r.width<150||r.height<100) return null;
+    let host=null, n=el.parentElement;
+    for(let i=0;i<16 && n && n!==document.body;i++,n=n.parentElement){
+      const q=n.getBoundingClientRect();
+      if(q.width>r.width*1.1||q.height>r.height*1.1) break;
+      if(q.width>=r.width*0.95 && q.height>=r.height*0.95) host=n;
+    }
+    return host;
   }
 
   function injectStyles(){
@@ -367,77 +471,118 @@
     const style = document.createElement('style');
     style.id='pexport-style';
     style.textContent=`
-      .pexport-pin-wrapper{position:relative!important}
+      .pexport-host{isolation:isolate}
       .pexport-hover-btn{
-        position:absolute; top:8px; right:8px; z-index:500;
+        position:absolute; top:64px; right:8px; z-index:500; /* sous le bouton « Enregistrer » de Pinterest */
         background: rgba(15,15,15,0.85); backdrop-filter: blur(8px);
         color:#fff; border:1px solid rgba(255,255,255,0.15);
         border-radius:10px; padding:7px 9px; font-size:12px; font-weight:700;
         cursor:pointer; display:flex; align-items:center; gap:6px;
-        opacity:0; transform: translateY(-4px);
-        transition: all .18s ease;
+        opacity:0; pointer-events:none; transform: translateY(-4px);
+        transition: opacity .18s ease, transform .18s ease, background-color .18s ease; /* pas « top » : dodge() mesure la position */
         font-family: Inter, -apple-system, sans-serif;
         box-shadow: 0 4px 18px rgba(0,0,0,0.4);
       }
-      [data-test-id="pin"]:hover .pexport-hover-btn,
-      .pexport-pin-wrapper:hover .pexport-hover-btn,
-      div[data-grid-item="true"]:hover .pexport-hover-btn{
-        opacity:1; transform: translateY(0);
+      .pexport-host.pexport-closeup > .pexport-hover-btn{top:12px; right:12px}
+      .pexport-host:hover > .pexport-hover-btn, .pexport-hover-btn:focus-visible{
+        opacity:1; pointer-events:auto; transform: translateY(0);
       }
       .pexport-hover-btn:hover{
         background:#e60023; border-color:#e60023; transform:scale(1.05);
       }
       .pexport-hover-btn svg{width:16px;height:16px}
-      .pexport-badge{
-        position:absolute; bottom:8px; left:8px; z-index:400;
-        background:rgba(0,0,0,0.7); color:#fff; font-size:10px; padding:3px 6px; border-radius:6px;
-        pointer-events:none; opacity:0; transition:.2s;
-      }
-      [data-test-id="pin"]:hover .pexport-badge, .pexport-pin-wrapper:hover .pexport-badge{opacity:1}
     `;
     (document.head||document.documentElement).appendChild(style);
   }
 
-  function injectHoverButton(pinEl, pinData){
+  // Si un bouton de Pinterest occupe déjà ce coin (« Enregistrer », « Taguer des produits »…), le nôtre passe dessous.
+  function dodge(btn){
+    btn.style.top='';
+    for(let i=0;i<3;i++){
+      const r=btn.getBoundingClientRect(); if(!r.width) return;
+      const hit=[...document.querySelectorAll('button,[role="button"]')].find(b=>{
+        if(b===btn||b.contains(btn)) return false;
+        const q=b.getBoundingClientRect();
+        return q.width>0 && q.width<=200 && q.height<=80 && q.left<r.right && q.right>r.left && q.top<r.bottom+4 && q.bottom>r.top-4;
+      });
+      if(!hit) return;
+      btn.style.top = Math.round(btn.offsetTop + hit.getBoundingClientRect().bottom - r.top + 12)+'px';
+    }
+  }
+
+  // Pinterest pose parfois un calque sur le média (bandeau « musique », commandes de lecture) : renvoie le plus
+  // petit bloc qui contient à la fois le bouton et ce calque, ou null si rien ne le couvre. Jamais beaucoup plus
+  // grand que le média (host) : le bouton ne doit pas partir dans la colonne d'à côté.
+  function coveredBlock(btn, box, host){
+    const r=btn.getBoundingClientRect(), m=host.getBoundingClientRect();
+    const top=r.width ? document.elementFromPoint(r.left+r.width/2, r.top+r.height/2) : null;
+    if(!top || box.contains(top)) return null;
+    let n=box.parentElement; while(n && !n.contains(top)) n=n.parentElement;
+    if(!n || n===document.body) return null;
+    const q=n.getBoundingClientRect();
+    return q.width<=m.width*2.5 && q.height<=m.height*1.3 ? n : null;
+  }
+
+  function injectHoverButton(pinEl, pinData, closeup=false){
     try{
-      if(pinEl.querySelector(':scope > .pexport-hover-btn')) return;
-      // ensure wrapper relative
-      const wrapper = pinEl.closest('[data-test-id="pin"]') || pinEl;
-      if(wrapper.dataset.pexportInjected) return;
-      wrapper.dataset.pexportInjected='1';
-      wrapper.classList.add('pexport-pin-wrapper');
-      wrapper.style.position='relative';
+      // Un bloc de la grille est placé en absolu par Pinterest : on travaille dans son contenu.
+      const host = pinEl.matches('[data-grid-item="true"],[role="listitem"]') ? (pinEl.firstElementChild||pinEl) : pinEl;
+      if(host.querySelector(':scope > .pexport-hover-btn') || (closeup && host.closest('.pexport-closeup'))) return;
+
+      // Pinterest réutilise ses blocs en défilant : le pin est relu au moment du clic ou du survol.
+      const current = ()=>{
+        if(closeup) return pinsById.get((location.pathname.match(/\/pin\/(\d+)/)||[])[1]) || pinData;
+        const id=pinIdOf(host);
+        if(id && id!==pinData.id){ const fresh=extractPinDataFromElement(host); if(fresh) return mergePin(fresh).pin; }
+        return (id && pinsById.get(id)) || pinData;
+      };
 
       const btn = document.createElement('button');
+      btn.type='button';
       btn.className='pexport-hover-btn';
-      btn.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 3v12m0 0l-4-4m4 4l4-4M3 17v2a2 2 0 002 2h14a2 2 0 002-2v-2"/></svg> <span>HD</span>`;
-      btn.title='Télécharger en HD - Pinterest Export Pro';
-
-      btn.addEventListener('mouseenter', ()=>{ hoveredPinKey = pinData.dedupKey; });
-      btn.addEventListener('click', (e)=>{
+      btn.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 3v12m0 0l-4-4m4 4l4-4M3 17v2a2 2 0 002 2h14a2 2 0 002-2v-2"/></svg> <span></span>`;
+      // Le bouton dit ce qu'il enregistre (mis à jour au survol : l'API peut révéler une vidéo plus tard).
+      const label = (p)=>{
+        if(btn.dataset.busy) return;
+        const n = p.parts ? p.parts.length : 1;
+        btn.lastElementChild.textContent = n>1 ? n+' fichiers' : p.type==='video' ? 'MP4' : p.type==='gif' ? 'GIF' : 'HD';
+        btn.title = n>1 ? `Télécharger les ${n} pages de cette épingle` : p.type==='video' ? 'Télécharger la vidéo (MP4)' : p.type==='gif' ? 'Télécharger le GIF animé' : 'Télécharger l\'image en HD';
+      };
+      label(pinData);
+      btn.addEventListener('click', async (e)=>{
         e.preventDefault(); e.stopPropagation();
-        downloadSingle(pinData);
+        if(btn.dataset.busy) return;
+        btn.dataset.busy='1'; const p=current();
+        await downloadSingle(p, {step:(i,n)=>{ btn.lastElementChild.textContent=i+' / '+n; }});
+        delete btn.dataset.busy; label(p);
       });
 
-      // Badge du type de média (mis à jour au survol : l'API peut révéler une vidéo plus tard)
-      const badge = document.createElement('div');
-      badge.className='pexport-badge';
-      const kind = ()=> pinData.type==='video' ? '🎬 VIDÉO' : pinData.type==='gif' ? '🎞️ GIF' : '🖼️ HD';
-      badge.textContent = kind();
-
-      wrapper.appendChild(btn);
-      wrapper.appendChild(badge);
-
-      wrapper.addEventListener('mouseenter', ()=>{
-        hoveredPinKey = pinData.dedupKey;
-        badge.textContent = kind();
-      });
+      const attach = (box)=>{
+        if(getComputedStyle(box).position==='static') box.style.position='relative';
+        box.classList.add('pexport-host');
+        box.classList.toggle('pexport-closeup', closeup);
+        box.appendChild(btn);
+        const place = ()=>{
+          if(btn.parentElement!==box) return;
+          const wider = closeup && coveredBlock(btn, box, host);
+          if(wider){ box.classList.remove('pexport-host','pexport-closeup'); attach(wider); return; }
+          dodge(btn);
+        };
+        box.addEventListener('mouseenter', ()=>{
+          if(btn.parentElement!==box) return;
+          const p=current();
+          hoveredPinKey = p.dedupKey;
+          label(p); place();
+          setTimeout(place, 300); // Pinterest ajoute ses propres boutons et calques pendant le survol
+        });
+        if(closeup) place();
+      };
+      attach(host);
     }catch(e){}
   }
 
   function removeHoverButtons(){
-    document.querySelectorAll('.pexport-hover-btn, .pexport-badge').forEach(el=>el.remove());
-    document.querySelectorAll('[data-pexport-injected]').forEach(el=>{ delete el.dataset.pexportInjected; });
+    document.querySelectorAll('.pexport-hover-btn').forEach(el=>el.remove());
     const s = document.getElementById('pexport-style'); if(s) s.remove();
   }
 
@@ -480,6 +625,8 @@
             // Seule l'adresse « orig » fournie par l'API est sûre (736x → originals est une déduction).
             fromApi: !!((imgs.orig && imgs.orig.url) || (obj.imageSpec_orig && obj.imageSpec_orig.url)),
             type: videoSrcs.length ? 'video' : (original.toLowerCase().endsWith('.gif') ? 'gif' : 'image'),
+            parts: partsFromApi(obj),
+            seen: true,
             element: null,
             width: (imgs.orig && imgs.orig.width)||0,
             height: (imgs.orig && imgs.orig.height)||0
@@ -504,8 +651,9 @@
 
   // Download logic
   function getFilename(pinData, index, ext){
-    let base = SETTINGS.filenameTemplate || 'pinterest-{index}';
-    base = base.replace('{index}', String(index).padStart(3,'0')).replace('{id}', pinData.key.slice(0,12));
+    const tpl = SETTINGS.filenameTemplate || 'pinterest-{index}';
+    let base = tpl.replace('{index}', String(index).padStart(3,'0')).replace('{id}', String(pinData.key).slice(0,24));
+    if(pinData.part && !tpl.includes('{index}')) base += '-'+pinData.part; // une page = un fichier distinct
     let name = base;
     if(SETTINGS.includeDescription && pinData.desc){
       const safe = sanitizeFilename(pinData.desc);
@@ -557,30 +705,38 @@
     return m ? m[1].toLowerCase().replace('jpeg','jpg') : 'jpg';
   }
 
-  async function downloadSingle(pinData, opts){
-    const quiet=!!(opts && opts.quiet);
+  // Enregistre un fichier ; renvoie 'ts' si la vidéo n'existe qu'en flux.
+  async function saveOne(f, index){
+    if(f.type==='video'){ const v=await saveVideo(f, index); return v.url ? 'mp4' : 'ts'; }
     const wanted = String(SETTINGS.downloadFormat || 'orig').toLowerCase();
+    if(f.type==='gif' || wanted==='orig'){
+      // On garde l'extension réelle du fichier (un PNG n'est pas un JPG).
+      const res = await saveOriginal(f, index);
+      if(!res.ok) throw new Error(res.error || 'échec');
+    } else {
+      // Conversion locale vers JPG / PNG / WebP
+      const outBlob = await convertImageBlob(await imageBlob(f), wanted, 0.92);
+      triggerBlobDownload(outBlob, getFilename(f, index, wanted));
+    }
+    return 'image';
+  }
+
+  async function downloadSingle(pinData, opts){
+    const quiet=!!(opts && opts.quiet), step=(opts && opts.step)||(()=>{});
     try{
       notify('PROGRESS', {percent:10, text:'Téléchargement '+ (pinData.desc||'pin')+'...'});
-      if(pinData.type==='video'){
-        if(!quiet) showToast('⏳ Recherche de la vidéo HD…');
-        const v=await saveVideo(pinData, 1);
-        if(!quiet) showToast(v.url ? '✅ Vidéo MP4 téléchargée' : '✅ Vidéo téléchargée (.ts — lisible avec VLC)');
-      } else {
-        const url = await resolveImageUrl(pinData);
-        if(!url) throw new Error('URL introuvable');
-        if(pinData.type==='gif' || wanted==='orig'){
-          // On garde l'extension réelle du fichier (un PNG n'est pas un JPG).
-          let res = await bgDownload(url, getFilename(pinData, 1, extFromUrl(url)));
-          if((!res || !res.ok) && pinData.src && pinData.src!==url) res = await bgDownload(pinData.src, getFilename(pinData, 1, extFromUrl(pinData.src)));
-          if(!res || !res.ok) throw new Error(res && res.error ? res.error : 'échec');
-        } else {
-          // Conversion locale vers JPG / PNG / WebP
-          const blob = await fetchBlob(url);
-          const outBlob = await convertImageBlob(blob, wanted, 0.92);
-          triggerBlobDownload(outBlob, getFilename(pinData, 1, wanted));
-        }
-        if(!quiet) showToast('✅ Image téléchargée');
+      if(!quiet && pinData.type==='video') showToast('⏳ Recherche de la vidéo HD…');
+      await ensureDetail(pinData);
+      const files=filesOf(pinData), done=[]; let error=null;
+      for(let i=0;i<files.length;i++){
+        if(files.length>1){ step(i+1, files.length); if(!quiet) showToast(`⬇ ${i+1} sur ${files.length}…`); }
+        try{ done.push(await saveOne(files[i], files[i].part||1)); }catch(e){ error=e; LOG('saveOne', e); }
+      }
+      if(!done.length) throw error || new Error('échec');
+      if(!quiet){
+        const ts=done.includes('ts') ? ' (.ts — lisible avec VLC)' : '', ko=files.length-done.length;
+        showToast(files.length>1 ? `✅ ${done.length} fichiers téléchargés${ts}${ko?` — ${ko} échec${ko>1?'s':''}`:''}`
+          : done[0]==='image' ? '✅ Image téléchargée' : ts ? '✅ Vidéo téléchargée'+ts : '✅ Vidéo MP4 téléchargée');
       }
       notify('DONE', {text:'✅ Téléchargé !'});
       return true;
@@ -626,17 +782,13 @@
 
   function downloadAllAs(format){
     return guarded(async ()=>{
-      const pins = [...collected.values()].filter(p=>p.type!=='video');
+      const pins = allFiles().filter(p=>p.type!=='video');
       if(!pins.length){ showToast('Aucune image trouvée — scrolle la page ou lance le scan profond', true); notify('DONE', {text:'Aucune image trouvée.'}); return; }
       const label = format==='orig' ? 'Images' : 'Conversion '+format.toUpperCase();
       const ok = await runBatch(pins, label, async (pin, i)=>{
-        const src = await resolveImageUrl(pin);
-        if(format==='orig'){
-          // Aucune conversion : le service worker enregistre le fichier d'origine.
-          const res = await bgDownload(src, getFilename(pin, i+1, extFromUrl(src)));
-          return !!(res && res.ok);
-        }
-        const outBlob = await convertImageBlob(await fetchBlob(src), format, 0.92);
+        // Aucune conversion : le service worker enregistre le fichier d'origine.
+        if(format==='orig') return (await saveOriginal(pin, i+1)).ok;
+        const outBlob = await convertImageBlob(await imageBlob(pin), format, 0.92);
         triggerBlobDownload(outBlob, getFilename(pin, i+1, format));
         return true;
       });
@@ -647,7 +799,7 @@
 
   function downloadVideos(){
     return guarded(async ()=>{
-      const vids = [...collected.values()].filter(p=>p.type==='video');
+      const vids = allFiles().filter(p=>p.type==='video');
       if(!vids.length){ showToast('Aucune vidéo trouvée — scrolle la page', true); notify('DONE', {text:'Aucune vidéo trouvée.'}); return; }
       const ok = await runBatch(vids, 'Vidéos', async (v, i)=>{ await saveVideo(v, i+1); return true; });
       showToast(`✅ ${ok}/${vids.length} vidéos téléchargées`, ok===0);
@@ -698,14 +850,13 @@
 
   function zipImages(format){
     return guarded(async ()=>{
-      const pins=[...collected.values()].filter(p=>p.type!=='video');
+      const pins=allFiles().filter(p=>p.type!=='video');
       if(!pins.length){ showToast('Aucune image trouvée', true); notify('DONE', {text:'Aucune image.'}); return; }
       const files=[];
       await runBatch(pins, format==='orig'?'Collecte':'Conversion '+format.toUpperCase(), async (pin, i)=>{
-        const src=await resolveImageUrl(pin);
-        const origBlob=await fetchBlob(src);
+        const origBlob=await imageBlob(pin);
         const outBlob = format==='orig' ? origBlob : await convertImageBlob(origBlob, format, 0.92);
-        files.push({i, name:getFilename(pin, i+1, format==='orig' ? extFromUrl(src) : format), blob:outBlob});
+        files.push({i, name:getFilename(pin, i+1, format==='orig' ? extFromUrl(pin.imgUrl||pin.src) : format), blob:outBlob});
         return true;
       });
       if(!files.length){ showToast('Aucune image récupérée pour le ZIP', true); notify('DONE', {text:'Aucune image récupérée.'}); return; }
@@ -721,7 +872,7 @@
 
   function zipVideos(){
     return guarded(async ()=>{
-      const vids=[...collected.values()].filter(p=>p.type==='video');
+      const vids=allFiles().filter(p=>p.type==='video');
       if(!vids.length){ showToast('Aucune vidéo trouvée', true); notify('DONE', {text:'Aucune vidéo.'}); return; }
       const files=[];
       await runBatch(vids, 'Vidéos', async (vid, i)=>{
@@ -760,7 +911,7 @@
     autoScrollActive=false;
     showToast(`✅ Scan profond terminé : ${collected.size} pins`);
     notify('DONE', {text:`Scan profond terminé : ${collected.size} pins trouvés`});
-    notify('COUNT_UPDATE', {images:[...collected.values()].filter(p=>p.type!=='video').length, videos:[...collected.values()].filter(p=>p.type==='video').length, total:collected.size, list:plainList()});
+    notify('COUNT_UPDATE', {...counts(), list:plainList()});
   }
 
   function plainList(max){
@@ -772,10 +923,10 @@
       try{
         if(msg.type==='SCAN'){
           const r=scanDOM();
-          sendResponse({images:[...collected.values()].filter(p=>p.type!=='video').length, videos:[...collected.values()].filter(p=>p.type==='video').length, total:collected.size, list:plainList(), added:r.added});
+          sendResponse({...counts(), list:plainList(), added:r.added});
         }else if(msg.type==='GET_PINS'){
           // Lecture seule : le popup interroge toutes les 3 s, il ne doit pas rescanner la page.
-          sendResponse({images:[...collected.values()].filter(p=>p.type!=='video').length, videos:[...collected.values()].filter(p=>p.type==='video').length, total:collected.size, list:plainList()});
+          sendResponse({...counts(), list:plainList()});
         }else if(msg.type==='DEEP_SCAN'){
           // msg.then : action à lancer une fois le scan terminé (ex. « tout le board en ZIP »).
           const then=msg.then;
@@ -799,7 +950,7 @@
         else if(msg.type==='DOWNLOAD_HOVERED'){ if(hoveredPinKey && collected.has(hoveredPinKey)) await downloadSingle(collected.get(hoveredPinKey)); else showToast('Survole un pin puis Alt+Shift+X', true); sendResponse({ok:true}); }
         else if(msg.type==='OPEN_GALLERY'){ openGallery(); sendResponse({ok:true}); }
         else if(msg.type==='EXPORT_TXT'){
-          const urls=[...collected.values()].map(p=>(p.type==='video' && (p.videoUrl || (p.id && 'https://www.pinterest.com/pin/'+p.id+'/'))) || p.original || p.link).filter(Boolean).join('\n');
+          const urls=[...new Set(allFiles().map(p=>(p.type==='video' && (p.videoUrl || p.link)) || p.original || p.link).filter(Boolean))].join('\n');
           const blob=new Blob([urls],{type:'text/plain'}); triggerBlobDownload(blob,'pinterest-urls.txt'); sendResponse({ok:true});
         }
       }catch(e){ sendResponse({error:e.message}); }
@@ -827,7 +978,7 @@
 
   // Notify popup
   setInterval(()=>{
-    try{ notify('COUNT_UPDATE', {images:[...collected.values()].filter(p=>p.type!=='video').length, videos:[...collected.values()].filter(p=>p.type==='video').length, total:collected.size}); }catch(e){}
+    try{ notify('COUNT_UPDATE', counts()); }catch(e){}
   },1500);
 
   // ═══════════════════════════════════════
@@ -873,7 +1024,7 @@
         .btn-glass.primary{background:#e60023;border-color:#e60023}
         .btn-glass.primary:hover{background:#cc001f}
         .btn-glass.danger{background:transparent;color:#a1a1aa}
-        .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));align-content:start;gap:10px;padding:16px;overflow-y:auto;flex:1}
+        .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));grid-auto-rows:max-content;align-content:start;gap:10px;padding:16px;overflow-y:auto;flex:1}
         .card{border-radius:14px;overflow:hidden;cursor:pointer;transition:.15s;position:relative;background:rgba(255,255,255,.05);border:2px solid transparent}
         .card:hover{border-color:rgba(255,255,255,.2)}
         .card.sel{border-color:#e60023;box-shadow:0 0 0 3px rgba(230,0,35,.3)}
@@ -946,17 +1097,15 @@
 
     shadow.getElementById('dlSel').onclick=()=>{
       if(!selectedG.size) return;
-      const chosen=[...selectedG].map(i=>all[i]);
+      const chosen=[...selectedG].flatMap(i=>filesOf(all[i]));
       closeGallery();
       guarded(async ()=>{
         const ok=await runBatch(chosen, 'Galerie', async (p, i)=>{
           if(p.type==='video'){ await saveVideo(p, i+1); return true; }
-          const u=await resolveImageUrl(p);
-          const res=await bgDownload(u, getFilename(p,i+1,extFromUrl(u)));
-          return !!(res && res.ok);
+          return (await saveOriginal(p, i+1)).ok;
         });
-        showToast(`✅ ${ok}/${chosen.length} pins téléchargés`, ok===0);
-        notify('DONE', {text:`✅ ${ok} pins depuis la galerie`});
+        showToast(`✅ ${ok}/${chosen.length} fichiers téléchargés`, ok===0);
+        notify('DONE', {text:`✅ ${ok} fichiers depuis la galerie`});
       });
     };
 

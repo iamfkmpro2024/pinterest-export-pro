@@ -44,6 +44,27 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 
+// chrome.downloads.download répond dès le départ, même si le site refuse ensuite le fichier (403, 404).
+// Un refus se voit aussitôt : on regarde l’état du fichier un court instant avant de l’annoncer.
+const REFUS = {
+  SERVER_FORBIDDEN: 'refusé par le site (403)', SERVER_UNAUTHORIZED: 'refusé par le site (401)', SERVER_BAD_CONTENT: 'introuvable (404)',
+  NETWORK_TIMEOUT: 'le site ne répond pas', NETWORK_FAILED: 'connexion interrompue', NETWORK_DISCONNECTED: 'connexion interrompue',
+  FILE_NO_SPACE: 'disque plein', FILE_ACCESS_DENIED: 'dossier de téléchargement inaccessible', USER_CANCELED: 'annulé'
+};
+async function accepted(id, ms = 1200) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const [d] = await chrome.downloads.search({ id });
+    if (!d || d.state === 'complete' || d.bytesReceived > 0) return { ok: true, downloadId: id };
+    if (d.state === 'interrupted') {
+      chrome.downloads.erase({ id }).catch(() => {});
+      return { ok: false, error: REFUS[d.error] || 'téléchargement interrompu' };
+    }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  return { ok: true, downloadId: id };
+}
+
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'download-hovered' && tab && tab.id) {
     chrome.tabs.sendMessage(tab.id, { type: 'DOWNLOAD_HOVERED' }).catch(() => {});
@@ -62,13 +83,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const opts = { url, saveAs: false, conflictAction: 'uniquify' };
         if (filename) opts.filename = `${FOLDER}/${sanitizeName(filename)}`;
         try {
-          const id = await chrome.downloads.download(opts);
-          await bumpBadge(1);
-          sendResponse({ ok: true, downloadId: id });
+          const res = await accepted(await chrome.downloads.download(opts));
+          if (res.ok) await bumpBadge(1);
+          sendResponse(res);
         } catch (e) {
           // Repli sans dossier/nom imposé.
-          const id = await chrome.downloads.download({ url, saveAs: false });
-          sendResponse({ ok: true, downloadId: id, note: 'nom par défaut' });
+          sendResponse(await accepted(await chrome.downloads.download({ url, saveAs: false })));
         }
         return;
       }
